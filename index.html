@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>NovaLife Textdraw Tester</title>
+<meta name="claude:search" content="A GTA SA-MP textdraw tester and preview tool. Open .pwn or .inc files or paste Pawn code, see global and player textdraws on a 640x448 game screen, drag them to move, and copy the updated code. Interface in Indonesian.">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@600&family=Pirata+One&family=Roboto+Condensed:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#e9edf1;--pn:#fff;--tx:#15202b;--mu:#5b6877;--ln:#c5ced8;--ac:#0b63b6;--on:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#121a24;--pn:#1b2633;--tx:#e8eef5;--mu:#9aa9ba;--ln:#33445a;--ac:#6cc0ff;--on:#08131f}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#121a24;--pn:#1b2633;--tx:#e8eef5;--mu:#9aa9ba;--ln:#33445a;--ac:#6cc0ff;--on:#08131f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 'Roboto Condensed',Arial,sans-serif}
+main{max-width:1180px;margin:auto;padding:16px;display:grid;gap:14px;grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr)}}
+h1{font:600 24px Oswald,Arial,sans-serif;margin:0 0 10px}
+canvas{width:100%;aspect-ratio:640/448;touch-action:none;border-radius:4px;display:block;cursor:move}
+button,.f{font:inherit;background:var(--ac);color:var(--on);border:0;border-radius:4px;padding:7px 12px;cursor:pointer}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;align-items:center}
+textarea{width:100%;height:150px;background:var(--pn);color:var(--tx);border:1px solid var(--ln);border-radius:4px;padding:8px;font:12px monospace;white-space:pre}
+#list{max-height:380px;overflow:auto;background:var(--pn);border:1px solid var(--ln);border-radius:4px}
+#list label{display:flex;gap:8px;padding:6px 8px;border-bottom:1px solid var(--ln);overflow-wrap:anywhere}
+#list label.on{outline:2px solid var(--ac);outline-offset:-2px}
+small,#info{color:var(--mu)}
+#ed label{display:flex;gap:5px;align-items:center}
+#ed input,#ed select{font:inherit;background:var(--pn);color:var(--tx);border:1px solid var(--ln);border-radius:4px;padding:3px}
+#ed input[type=number]{width:74px}#ed input[type=color]{width:42px;height:30px;padding:1px}#ed input[type=range]{width:80px}
+</style></head><body><main>
+<section>
+<h1>NovaLife Textdraw Tester</h1>
+<canvas id="c" width="1280" height="896"></canvas>
+<div class="bar">
+<label><input type="checkbox" id="grid"> Grid</label>
+<label><input type="checkbox" id="hud" checked> Contoh HUD</label>
+<span id="info"></span>
+</div>
+<div id="ed" class="bar"></div>
+<small>Geser textdraw untuk memindahkan, tombol panah untuk geser halus (Shift = 10). Font dan ukuran hanya perkiraan, cek hasil akhir di game.</small>
+</section>
+<section>
+<div class="bar">
+<label class="f">Buka file<input id="file" type="file" multiple accept=".pwn,.inc,.p,.pawn,.txt" hidden></label>
+<button id="run">Tes kode</button><button id="copy">Salin kode</button>
+</div>
+<textarea id="src" aria-label="Kode Pawn" placeholder="Tempel kode textdraw di sini, atau seret file .pwn / .inc ke halaman ini"></textarea>
+<p id="msg"></p>
+<div id="list"></div>
+</section>
+</main>
+<script>
+const $=i=>document.getElementById(i),cv=$('c'),g=cv.getContext('2d');
+let tds=[],sel=null,files=[];
+const sample=`new Text:Logo, Text:Bar;
+Logo = TextDrawCreate(320.0, 20.0, "~b~NovaLife ~w~Roleplay");
+TextDrawAlignment(Logo, 2);
+TextDrawFont(Logo, 3);
+TextDrawLetterSize(Logo, 0.6, 2.4);
+TextDrawSetOutline(Logo, 1);
+Bar = TextDrawCreate(320.0, 410.0, "Selamat_datang di server");
+TextDrawAlignment(Bar, 2);
+TextDrawFont(Bar, 1);
+TextDrawLetterSize(Bar, 0.3, 1.4);
+TextDrawUseBox(Bar, 1);
+TextDrawBoxColor(Bar, 0x000000AA);
+TextDrawTextSize(Bar, 0.0, 250.0);`;
+
+function strip(s){return s.replace(/("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\/\/.*|\/\*[\s\S]*?\*\//g,(m,q)=>q||m.replace(/[^\n]/g,' '))}
+function num(e,d,depth=0){
+ const t=String(e).replace(/\b(?:Float|_):/g,'').match(/0x[\da-f]+|0b[01]+|\d+(\.\d+)?|[A-Za-z_]\w*|<<|>>|\S/gi)||[];let i=0,bad=false;
+ const P={'|':1,'^':2,'&':3,'<<':4,'>>':4,'+':5,'-':5,'*':6,'/':6};
+ const atom=()=>{const k=t[i++];if(k==='-')return-atom();if(k==='('){const v=ex(0);i++;return v}
+  if(/^\d/.test(k))return Number(k);
+  if(k in d&&depth<8){const v=num(d[k],d,depth+1);if(v===null)bad=true;return v}
+  if(k==='true')return 1;if(k==='false')return 0;bad=true;return 0};
+ const ex=m=>{let a=atom();while(P[t[i]]>m){const o=t[i++],b=ex(P[o]);a=o=='+'?a+b:o=='-'?a-b:o=='*'?a*b:o=='/'?a/b:o=='|'?a|b:o=='&'?a&b:o=='^'?a^b:o=='<<'?a<<b:a>>b}return a};
+ const v=ex(0);return bad||i<t.length||!isFinite(v)?null:v}
+function args(s,i){const out=[];let dp=0,cur='';for(;i<s.length;i++){const c=s[i];
+ if(c=='"'||c=="'"){let j=i+1;while(j<s.length&&s[j]!=c){if(s[j]=='\\')j++;j++}cur+=s.slice(i,j+1);i=j;continue}
+ if('([{'.includes(c))dp++;if(')]}'.includes(c)){if(!dp){out.push(cur.trim());return out}dp--}
+ if(c==','&&!dp){out.push(cur.trim());cur=''}else cur+=c}return null}
+
+function parse(list){
+ const d={},clean=list.map(f=>({name:f.name,s:strip(f.text)}));
+ clean.forEach(f=>{for(const m of f.s.matchAll(/^[ \t]*#define[ \t]+([A-Za-z_]\w*)[ \t]+(.+?)[ \t]*$/gm))d[m[1]]=m[2]});
+ const res=[];let skip=0;const map={};
+ const str=a=>{a=d[a]||a;const m=a.match(/"(?:\\.|[^"\\])*"/g);return m?m.map(x=>x.slice(1,-1).replace(/\\(.)/g,'$1')).join(''):a};
+ const col=(a,def)=>{const v=num(a,d);return v===null?def:v>>>0};
+ for(const f of clean){
+  const re=/(?:([A-Za-z_]\w*(?:\s*\[[^\]\n]*\])*)\s*=\s*)?\b(TextDrawCreate|CreatePlayerTextDraw|(?:Player)?TextDraw[A-Za-z]+)\s*\(/g;
+  for(const m of f.s.matchAll(re)){
+   const a=args(f.s,m.index+m[0].length);if(!a)continue;
+   let fn=m[2].replace(/Colour/g,'Color');const player=/^(Create)?PlayerTextDraw/.test(fn);if(player&&a[0]!==undefined)a.shift();
+   if(/Create/.test(fn)){
+    if(!m[1]&&a.length<3)continue;
+    const x=num(a[0],d),y=num(a[1],d);if(x===null||y===null){skip++;if(m[1])delete map[m[1].replace(/\s/g,'')];continue}
+    const k=(m[1]||'TD'+res.length).replace(/\s/g,'');
+    const t={k,player,x,y,text:str(a[2]||'""'),lw:.48,lh:1.12,tw:0,th:0,al:1,font:1,color:0xE1E1E1FF,box:0,bc:0x00000080,sh:2,ol:0,bg:0xFF,prop:1,sel:0,model:null,show:true,file:f.name};
+    res.push(t);map[k]=t;continue}
+   if(!a.length||!a[0])continue;
+   const t=map[a.shift().replace(/\s/g,'')];if(!t)continue;
+   const op=fn.replace(/^(Player)?TextDraw/,''),n=(i,def)=>{const v=num(a[i],d);return v===null?def:v};
+   if(op=='LetterSize'){t.lw=n(0,t.lw);t.lh=n(1,t.lh)}
+   else if(op=='TextSize'){t.tw=n(0,0);t.th=n(1,0)}
+   else if(op=='Alignment')t.al=n(0,1)||1;
+   else if(op=='Font')t.font=n(0,1);
+   else if(op=='Color')t.color=col(a[0],t.color);
+   else if(op=='BoxColor')t.bc=col(a[0],t.bc);
+   else if(op=='BackgroundColor')t.bg=col(a[0],t.bg);
+   else if(op=='UseBox')t.box=n(0,1);
+   else if(op=='SetShadow')t.sh=n(0,0);
+   else if(op=='SetOutline')t.ol=n(0,0);
+   else if(op=='SetProportional')t.prop=n(0,1);
+   else if(op=='SetSelectable')t.sel=n(0,1);
+   else if(op=='SetPreviewModel')t.model=n(0,0);
+   else if(op=='SetString')t.text=str(a[0])}
+ }
+ return{res,skip}}
+
+const rgba=c=>`rgba(${c>>>24},${c>>>16&255},${c>>>8&255},${(c&255)/255})`;
+const tag={r:'#9c1b1e',g:'#335f32',b:'#32407b',y:'#e2c063',p:'#a86edc',w:'#e1e1e1',l:'#000',h:''};
+function draw(){
+ g.setTransform(2,0,0,2,0,0);
+ const sky=g.createLinearGradient(0,0,0,448);sky.addColorStop(0,'#5f8fc0');sky.addColorStop(.55,'#d8b98e');sky.addColorStop(.56,'#6d6a5f');sky.addColorStop(1,'#3d3c38');
+ g.fillStyle=sky;g.fillRect(0,0,640,448);
+ if($('hud').checked){g.fillStyle='#0008';g.beginPath();g.arc(80,370,50,0,7);g.fill();g.fillRect(500,30,45,45);g.fillStyle='#b4191d';g.fillRect(552,66,62,8);g.fillStyle='#336633';g.font='18px Oswald';g.textAlign='right';g.fillText('$00012500',614,96)}
+ if($('grid').checked){g.strokeStyle='#fff3';g.lineWidth=.5;g.beginPath();for(let x=0;x<=640;x+=32){g.moveTo(x,0);g.lineTo(x,448)}for(let y=0;y<=448;y+=32){g.moveTo(0,y);g.lineTo(640,y)}g.stroke()}
+ for(const t of tds){if(!t.show){t.r=null;continue}
+  if(t.font>=4){const w=t.tw||50,h=t.th||50;g.fillStyle=t.font==4?rgba(t.color):rgba(t.bg);g.globalAlpha=.7;g.fillRect(t.x,t.y,w,h);g.globalAlpha=1;g.fillStyle='#000';g.font='9px sans-serif';g.textAlign='left';g.fillText(t.font==5?'model '+t.model:t.text,t.x+2,t.y+11,w-4);t.r=[t.x,t.y,w,h]}
+  else{
+   const h=Math.max(2,t.lh*9),fam=['Pirata One','Roboto Condensed','Arial','Oswald'][t.font]||'Arial';
+   g.font=`bold ${h}px "${fam}"`;const sx=Math.max(.05,t.lw*2.1/(t.lh||1)*1.0);
+   let color=rgba(t.color);
+   const lines=t.text.replace(/_/g,' ').split('~n~').map(l=>{const seg=[];l.split(/~(\w+|<|>)~/).forEach((p,i)=>{if(i%2){if(p in tag)color=tag[p]||color}else if(p)seg.push([p,color])});return seg});
+   const ws=lines.map(l=>l.reduce((a,s)=>a+g.measureText(s[0]).width*sx,0)),mw=Math.max(...ws,4),H=lines.length*h*1.1;
+   let left=t.al==2?t.x-mw/2:t.al==3?t.x-mw:t.x,bx=left,bw=mw;
+   if(t.box){if(t.al==2){bw=t.th||mw;bx=t.x-bw/2}else if(t.al==3){bx=t.tw||left;bw=t.x-bx}else bw=(t.tw||t.x+mw)-t.x;
+    g.fillStyle=rgba(t.bc);g.fillRect(bx-4,t.y-1,bw+8,H+2)}
+   lines.forEach((l,i)=>{g.save();g.translate(t.al==2?t.x-ws[i]/2:t.al==3?t.x-ws[i]:t.x,t.y+i*h*1.1);g.scale(sx,1);g.textBaseline='top';g.textAlign='left';let x=0;
+    for(const [s,c] of l){g.fillStyle=g.strokeStyle=rgba(t.bg);if(t.ol){g.lineWidth=t.ol*2;g.lineJoin='round';g.strokeText(s,x,0)}else if(t.sh)g.fillText(s,x+t.sh/sx,t.sh);g.fillStyle=c;g.fillText(s,x,0);x+=g.measureText(s).width}g.restore()});
+   t.r=[Math.min(bx,left),t.y,Math.max(bw,mw),H]}
+  if(t===sel){g.strokeStyle='#0ff';g.lineWidth=1;g.setLineDash([4,3]);g.strokeRect(...t.r);g.setLineDash([])}}
+ $('info').textContent=sel?`${sel.k}  X ${sel.x.toFixed(1)}  Y ${sel.y.toFixed(1)}`:''}
+
+function listing(){$('list').replaceChildren(...tds.map(t=>{const l=document.createElement('label'),c=document.createElement('input'),s=document.createElement('span');
+ c.type='checkbox';c.checked=t.show;c.onchange=()=>{t.show=c.checked;draw()};s.textContent=`${t.k} ${t.player?'(player)':'(global)'}: ${t.text.slice(0,60)} [${t.file}]`;
+ s.onclick=e=>{e.preventDefault();pick(t)};l.append(c,s);if(t===sel)l.className='on';return l}))}
+function pick(t){sel=t;listing();editor();draw()}
+function editor(){const box=$('ed'),t=sel;box.replaceChildren();if(!t){box.textContent='Klik textdraw untuk mengubah warna, teks, font, dan ukurannya.';return}
+ const add=(name,el)=>{const l=document.createElement('label');l.append(name,el);box.append(l)};
+ const inp=(type,val,fn)=>{const i=document.createElement('input');i.type=type;i.value=val;i.oninput=()=>{fn(i.value);draw()};return i};
+ const numb=(name,k,step)=>add(name,inp('number',t[k],v=>{if(v!==''&&isFinite(v))t[k]=Number(v)}));
+ const num_=(name,k,step)=>{numb(name,k);box.lastChild.lastChild.step=step};
+ const sl=(name,k,opts)=>{const s=document.createElement('select');for(const [v,n] of opts)s.add(new Option(n,v));s.value=t[k];s.onchange=()=>{t[k]=Number(s.value);draw()};add(name,s)};
+ const colr=(name,k)=>{const set=(rgb,a)=>t[k]=((parseInt(rgb,16)*256)+Number(a))>>>0,hex=(t[k]>>>8).toString(16).padStart(6,'0');
+  const c=inp('color','#'+hex,()=>set(c.value.slice(1),r.value)),r=inp('range',255,()=>set(c.value.slice(1),r.value));r.min=0;r.max=255;r.value=t[k]&255;r.title='Transparansi';r.setAttribute('aria-label','Transparansi '+name);
+  add(name,c);box.lastChild.append(r)};
+ const tx=inp('text',t.text,v=>t.text=v);tx.onchange=listing;add('Teks',tx);
+ colr('Warna teks','color');colr('Warna box','bc');colr('Warna outline/bayangan','bg');
+ sl('Box','box',[[0,'Mati'],[1,'Aktif']]);
+ sl('Font','font',[0,1,2,3,4,5].map(i=>[i,i]));
+ sl('Rata','al',[[1,'Kiri'],[2,'Tengah'],[3,'Kanan']]);
+ num_('Lebar huruf','lw',0.05);num_('Tinggi huruf','lh',0.1);num_('TextSize X','tw',1);num_('TextSize Y','th',1);num_('Outline','ol',1);num_('Bayangan','sh',1)}
+function load(list){const r=parse(list);tds=r.res;sel=null;listing();editor();draw();
+ $('msg').textContent=(tds.length?`${tds.length} textdraw terbaca.`:'Tidak ada textdraw ditemukan. Pastikan kode berisi TextDrawCreate atau CreatePlayerTextDraw.')+(r.skip?` ${r.skip} dilewati karena posisinya memakai variabel/loop.`:'')}
+async function open_(fl){if(!fl.length)return;files=await Promise.all([...fl].map(async f=>({name:f.name,text:new TextDecoder('windows-1252').decode(await f.arrayBuffer())})));
+ $('src').value=files.length==1?files[0].text:'';load(files)}
+$('file').onchange=e=>{open_(e.target.files);setTimeout(()=>e.target.value='',500)};
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>{e.preventDefault();open_(e.dataTransfer.files)});
+$('run').onclick=()=>load($('src').value?[{name:'editor',text:$('src').value}]:files);
+
+function code(){const h=c=>'0x'+(c>>>0).toString(16).toUpperCase().padStart(8,'0'),f=n=>Number.isInteger(n)?n+'.0':String(+n.toFixed(4));
+ return tds.map(t=>{const P=t.player?'PlayerTextDraw':'TextDraw',p=t.player?'playerid, ':'',c=(n,v)=>`${P}${n}(${p}${t.k}, ${v});`;
+  return[`${t.k} = ${t.player?'CreatePlayerTextDraw':'TextDrawCreate'}(${p}${f(t.x)}, ${f(t.y)}, "${t.text.replace(/\\/g,'\\\\').replace(/"/g,'\\"')}");`,
+  c('LetterSize',f(t.lw)+', '+f(t.lh)),(t.tw||t.th)&&c('TextSize',f(t.tw)+', '+f(t.th)),c('Alignment',t.al),c('Color',h(t.color)),c('UseBox',t.box),t.box&&c('BoxColor',h(t.bc)),c('SetShadow',t.sh),c('SetOutline',t.ol),c('BackgroundColor',h(t.bg)),c('Font',t.font),c('SetProportional',t.prop),t.sel&&c('SetSelectable',1),t.model!==null&&c('SetPreviewModel',t.model)].filter(Boolean).join('\n')}).join('\n\n')}
+$('copy').onclick=async()=>{const s=code(),a=$('src');try{await navigator.clipboard.writeText(s);$('msg').textContent='Kode disalin.'}catch(e){a.value=s;a.select();$('msg').textContent='Kode ada di kotak teks, salin secara manual.'}};
+
+const at=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*640/r.width,(e.clientY-r.top)*448/r.height]};
+let drag=null;
+cv.onpointerdown=e=>{const[x,y]=at(e),t=[...tds].reverse().find(t=>t.r&&x>=t.r[0]&&x<=t.r[0]+t.r[2]&&y>=t.r[1]&&y<=t.r[1]+t.r[3]);pick(t||null);if(t){drag=[x-t.x,y-t.y];cv.setPointerCapture(e.pointerId)}};
+function move(t,x,y){const dx=x-t.x;if(t.al!=2&&t.font<4&&t.box&&t.tw)t.tw+=dx;t.x=x;t.y=y;draw()}
+cv.onpointermove=e=>{if(drag&&sel){const[x,y]=at(e);move(sel,Math.round(x-drag[0]),Math.round(y-drag[1]))}};
+cv.onpointerup=cv.onpointercancel=()=>drag=null;
+addEventListener('keydown',e=>{const v={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(v&&sel&&!/TEXTAREA|INPUT|SELECT/.test(e.target.tagName)){e.preventDefault();const s=e.shiftKey?10:1;move(sel,sel.x+v[0]*s,sel.y+v[1]*s)}});
+$('grid').onchange=$('hud').onchange=draw;
+$('src').value=sample;load([{name:'contoh',text:sample}]);
+document.fonts.ready.then(draw);
+['Pirata One','Oswald','Roboto Condensed'].forEach(f=>document.fonts.load(`20px "${f}"`).then(draw));
+</script></body></html>
